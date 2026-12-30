@@ -2153,8 +2153,11 @@ export default function ChatView(props: ChatViewProps) {
   const knownIsGitRepo = liveIsGitRepo ?? recallCheckoutIsRepo(environmentId, gitStatusCwd);
   const isGitRepo = knownIsGitRepo ?? true;
   // A plain folder holding tracked repositories has turn diffs without being a Git repository.
+  const isOtherWorkspace = gitStatusQuery.data?.workspace !== undefined;
+  const isPerforceWorkspace = gitStatusQuery.data?.workspace?.kind === "perforce";
   const diffAvailable =
     isGitRepo ||
+    isOtherWorkspace ||
     (activeProject?.trackedFolders?.length ?? 0) > 0 ||
     turnDiffSummaries.some((summary) => summary.repositories !== undefined);
   // Provider-native subagents cannot take messages; approvals and questions go to the top-level parent.
@@ -2497,7 +2500,7 @@ export default function ChatView(props: ChatViewProps) {
     latestRun: activeLatestRun,
     latestRunSettled,
     turnDiffSummaries,
-    isGitRepo: gitStatusQuery.data?.isRepo,
+    hasTurnDiffs: isOtherWorkspace || gitStatusQuery.data?.isRepo,
     linkedPullRequest: linkedThreadPullRequest,
     hasLinkedPullRequestDetail,
     pullRequestsKey: proactivePullRequestsKey,
@@ -2909,6 +2912,8 @@ export default function ChatView(props: ChatViewProps) {
     addFilesSurfaceStable,
     addPullRequestSurfaceStable,
     addPullRequestsSurfaceStable,
+    addPerforceSurfaceStable,
+    openChangelistsStable,
     addSubagentsSurfaceStable,
     closePreviewPanelStable,
     copyRightPanelFilePathStable,
@@ -4872,6 +4877,7 @@ export default function ChatView(props: ChatViewProps) {
                   gitCwd={gitCwd}
                   workspace={threadWorkspace}
                   isGitRepo={isGitRepo}
+                  isOtherWorkspace={isOtherWorkspace}
                   offersWorkspaceModes={workspaceModesOffered}
                   envLocked={workspaceLocked}
                   machineLocked={machineLocked}
@@ -4902,7 +4908,10 @@ export default function ChatView(props: ChatViewProps) {
                     ? { onCheckoutPullRequestRequest: openPullRequestDialogStable }
                     : {})}
                   onComposerFocusRequest={scheduleComposerFocusStable}
-                  {...(isGitRepo ? { onOpenChanges: openChangesFromThreadPanelStable } : {})}
+                  {...(isGitRepo || isOtherWorkspace
+                    ? { onOpenChanges: openChangesFromThreadPanelStable }
+                    : {})}
+                  {...(isOtherWorkspace ? { onOpenChangelists: openChangelistsStable } : {})}
                   onRunProjectScript={runProjectScriptStable}
                   onAddProjectScript={saveProjectScriptStable}
                   onUpdateProjectScript={updateProjectScriptStable}
@@ -5012,6 +5021,7 @@ export default function ChatView(props: ChatViewProps) {
           onAddFiles={addFilesSurfaceStable}
           onAddPullRequest={addPullRequestSurfaceStable}
           onAddPullRequests={addPullRequestsSurfaceStable}
+          onAddPerforce={isPerforceWorkspace ? addPerforceSurfaceStable : undefined}
           onAddDevice={addDeviceSurfaceStable}
           onAddSubagents={isServerThread ? addSubagentsSurfaceStable : undefined}
           onAddSideChat={sideChatsOffered ? openSideChatStable : undefined}

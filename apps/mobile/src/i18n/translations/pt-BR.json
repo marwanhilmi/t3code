@@ -6188,7 +6188,7 @@
   "e6b6d7c2d3ae4edf": ["Verificações, ", ["summary"]],
   "c61f219027f06384": "Corrigir verificações com falha",
   "935cb589bd5676b6": "Aprovado antes do último commit",
-  "8b02c56cb2c0466e": "Aprovou",
+  "8b02c56cb2c0466e": "Aprovada",
   "5a1271fb492ed596": "Comentou",
   "6646c4deecd326f1": [["login"], ", revisão solicitada"],
   "406bfbc6b51dda02": "Nenhuma verificação informada.",
@@ -8473,5 +8473,14 @@
   "9ccddfede1724878": "espaços em branco",
   "e3b04ad131fd5924": "recolher arquivos",
   "427c3fd406560dff": "daltonismo",
-  "3e97b85dbe7cd3ff": "revisão"
+  "3e97b85dbe7cd3ff": "revisão",
+  "d6f79f38195c3115": "Precisa de revisão",
+  "62d19472046956bd": "Precisa de ajustes",
+  "c7566fdcd0e8cc39": [["count", "plural", { "one": ["Changelists do Perforce verificadas ", ["count"], " vez"], "other": ["Changelists do Perforce verificadas ", ["count"], " vezes"] }]],
+  "ed608992f14942e3": [["count", "plural", { "one": ["Tentou verificar changelists do Perforce ", ["count"], " vez"], "other": ["Tentou verificar changelists do Perforce ", ["count"], " vezes"] }]],
+  "57a021bc5c00d461": [["count", "plural", { "one": ["Changelists do Perforce alteradas ", ["count"], " vez"], "other": ["Changelists do Perforce alteradas ", ["count"], " vezes"] }]],
+  "a068dc5e5c86c82a": [["count", "plural", { "one": ["Tentou alterar changelists do Perforce ", ["count"], " vez"], "other": ["Tentou alterar changelists do Perforce ", ["count"], " vezes"] }]],
+  "2658694e4e3791d5": "Rejeitada",
+  "512c0fd8ae5f4b68": "Arquivada",
+  "8912a4a019a8d47f": "Enviada"
 }

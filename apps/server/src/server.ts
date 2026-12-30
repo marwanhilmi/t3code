@@ -106,6 +106,7 @@ import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.t
 import * as ThreadCommandExecutor from "./orchestration-v2/ThreadCommandExecutor.ts";
 import * as CheckpointStore from "./checkpointing/CheckpointStore.ts";
 import * as SourceControlBuiltInDrivers from "./sourceControl/builtInDrivers.ts";
+import * as SwarmConnections from "./sourceControl/swarm/SwarmConnections.ts";
 import * as SourceControlSignIn from "./sourceControl/SourceControlSignIn.ts";
 import { sourceControlDefinitions } from "./sourceControl/sourceControlDefinitions.ts";
 import * as TextGeneration from "./textGeneration/TextGeneration.ts";
@@ -189,6 +190,7 @@ import * as VcsDriverRegistry from "./vcs/VcsDriverRegistry.ts";
 import * as VcsProjectConfig from "./vcs/VcsProjectConfig.ts";
 import * as VcsProcess from "./vcs/VcsProcess.ts";
 import * as VcsProvisioningService from "./vcs/VcsProvisioningService.ts";
+import * as WorkspaceChangelists from "./vcs/WorkspaceChangelists.ts";
 import * as VcsStatusBroadcaster from "./vcs/VcsStatusBroadcaster.ts";
 import * as ProjectCloneTracker from "./project/ProjectCloneTracker.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
@@ -500,7 +502,9 @@ const layerRepositoryIdentityResolver = Layer.effect(
   RepositoryIdentityResolver.RepositoryIdentityResolver,
   Effect.gen(function* () {
     const registry = yield* SourceControlProviderRegistry.SourceControlProviderRegistry;
-    return yield* RepositoryIdentityResolver.make({
+    const swarm = yield* SwarmConnections.SwarmConnections;
+    const vcs = yield* VcsDriverRegistry.VcsDriverRegistry;
+    const remotes = yield* RepositoryIdentityResolver.make({
       refine: Effect.fn(function* (identity: RepositoryIdentity) {
         const claimed = identity.provider !== undefined && identity.provider !== "unknown";
         for (const { kind } of sourceControlDefinitions.definitions) {
@@ -517,6 +521,14 @@ const layerRepositoryIdentityResolver = Layer.effect(
         }
         return identity;
       }),
+    });
+    return RepositoryIdentityResolver.withPerforce(remotes, {
+      isPerforce: (cwd) =>
+        vcs.detect({ cwd }).pipe(
+          Effect.map((handle) => handle?.kind === "perforce"),
+          Effect.orElseSucceed(() => false),
+        ),
+      identity: swarm.identity,
     });
   }),
 ).pipe(Layer.provide(layerSourceControlProviderRegistry), Layer.provide(ProcessRunner.layer));
@@ -589,6 +601,13 @@ const layerVcs = Layer.empty.pipe(
     SourceControlSignIn.layer.pipe(Layer.provide(layerSourceControlProviderRegistry)),
   ),
   Layer.provideMerge(layerProjectCloneTracker),
+  Layer.provideMerge(
+    WorkspaceChangelists.layer.pipe(
+      Layer.provide(layerVcsDriverRegistry),
+      Layer.provide(SwarmConnections.layer),
+      Layer.provide(layerKnownWorkspaces),
+    ),
+  ),
   Layer.provideMerge(
     VcsStatusBroadcaster.layer.pipe(
       Layer.provide(layerGitWorkflow),

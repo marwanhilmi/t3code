@@ -59,6 +59,8 @@ import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecuto
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
+import * as ProjectService from "../project/ProjectService.ts";
+import * as VcsProjectConfig from "../vcs/VcsProjectConfig.ts";
 import * as PullRequestWatchService from "../pullRequest/PullRequestWatchService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
@@ -101,6 +103,8 @@ import * as EnvironmentHandlers from "./toolkits/environment/handlers.ts";
 import { ThemeToolkit } from "./toolkits/theme/tools.ts";
 import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
 import { HomeWidgetToolkit } from "./toolkits/homeWidgets/tools.ts";
+import * as ChangelistsHandlers from "./toolkits/changelists/handlers.ts";
+import { ChangelistsToolkit } from "./toolkits/changelists/tools.ts";
 import * as HomeWidgetHandlers from "./toolkits/homeWidgets/handlers.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import * as ProjectHandlers from "./toolkits/project/handlers.ts";
@@ -398,6 +402,9 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   );
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
   const projections = yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2);
+  const projects = yield* Effect.serviceOption(ProjectService.ProjectService);
+  const vcsProjectConfig = yield* Effect.serviceOption(VcsProjectConfig.VcsProjectConfig);
+  const flags = yield* Effect.serviceOption(FeatureFlags.FeatureFlags);
   const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
   const environment = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
   // The descriptor reads files, and every forwarded call passes here.
@@ -473,6 +480,42 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
             ),
             Effect.orElseSucceed(() => undefined),
           ),
+  });
+  const perforceOfThread = yield* Cache.make({
+    capacity: 1_000,
+    timeToLive: Duration.minutes(1),
+    lookup: (threadId: ThreadId): Effect.Effect<boolean | undefined> => {
+      if (
+        !Option.exists(flags, ({ perforce }) => perforce) ||
+        Option.isNone(projections) ||
+        Option.isNone(projects) ||
+        Option.isNone(vcsProjectConfig)
+      ) {
+        return Effect.undefined;
+      }
+      return projections.value.getThreadShell(threadId).pipe(
+        Effect.flatMap((thread) =>
+          thread === null
+            ? Effect.undefined
+            : thread.worktreePath !== null
+              ? vcsProjectConfig.value
+                  .resolveKind({ cwd: thread.worktreePath })
+                  .pipe(Effect.map((kind) => kind === "perforce"))
+              : projects.value
+                  .getById(thread.projectId)
+                  .pipe(
+                    Effect.flatMap((project) =>
+                      Option.isNone(project)
+                        ? Effect.undefined
+                        : vcsProjectConfig.value
+                            .resolveKind({ cwd: project.value.workspaceRoot })
+                            .pipe(Effect.map((kind) => kind === "perforce")),
+                    ),
+                  ),
+        ),
+        Effect.orElseSucceed(() => undefined),
+      );
+    },
   });
   interface InFlightForgeLookup {
     readonly result: Deferred.Deferred<boolean | undefined>;
@@ -560,6 +603,10 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const origin = Option.getOrUndefined(Option.map(requestUrl(request), (url) => url.origin));
     const forge =
       limited.thread === undefined ? undefined : yield* lookupForge(limited.thread.threadId);
+    const perforce =
+      limited.thread === undefined
+        ? undefined
+        : yield* Cache.get(perforceOfThread, limited.thread.threadId);
     const toolExposure = parseMcpToolExposureMode(request.headers[MCP_TOOL_EXPOSURE_HEADER]);
     return {
       ...limited,
@@ -573,6 +620,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       threadGroups,
       origin,
       ...(forge === undefined ? {} : { forge }),
+      ...(perforce === undefined ? {} : { perforce }),
       ...(toolExposure === undefined ? {} : { toolExposure }),
     };
   });
@@ -1802,6 +1850,14 @@ const layerHomeWidgetToolkit = Layer.unwrap(
   ),
 );
 
+const layerChangelistsToolkit = Layer.unwrap(
+  Effect.map(Effect.serviceOption(FeatureFlags.FeatureFlags), (flags) =>
+    Option.exists(flags, ({ perforce }) => perforce)
+      ? servedToolkitRegistration(ChangelistsToolkit, ChangelistsHandlers.layer)
+      : Layer.empty,
+  ),
+);
+
 export const layerProjectRegistration = servedToolkitRegistration(
   ProjectToolkit,
   ProjectHandlers.layer,
@@ -1889,6 +1945,7 @@ export const layerTools = Layer.mergeAll(
   layerEnvironmentToolkit,
   layerThemeToolkit,
   layerHomeWidgetToolkit,
+  layerChangelistsToolkit,
   layerPreviewControlsRegistration,
   layerWorktreeToolkitRegistration,
   layerPullRequestsToolkit,

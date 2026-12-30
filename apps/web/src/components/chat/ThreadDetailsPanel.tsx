@@ -20,6 +20,7 @@ import { ThreadDetailsMachineLoad } from "./ThreadDetailsMachineLoad";
 import { ThreadAutomationsPanel } from "./ThreadAutomationsPanel";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
 import { ThreadRepositorySections } from "./ThreadRepositorySections";
+import { ThreadDetailsWorkspaceRow } from "./ThreadDetailsWorkspaceRow";
 import { ThreadServersPanel } from "./ThreadServersPanel";
 import {
   ThreadDetailsContext,
@@ -77,6 +78,8 @@ interface ThreadDetailsPanelProps extends Pick<
   gitCwd: string | null;
   workspaceMutationId: string | null;
   isGitRepo: boolean;
+  /** The folder is a checkout that is not Git's, such as a Perforce workspace. */
+  isOtherWorkspace: boolean;
   /** False when no worktree can come from this folder, so it offers no workspace modes. */
   offersWorkspaceModes: boolean;
   envLocked: boolean;
@@ -94,6 +97,7 @@ interface ThreadDetailsPanelProps extends Pick<
   onCheckoutPullRequestRequest?: (reference: string) => void;
   onComposerFocusRequest: () => void;
   onOpenChanges?: () => void;
+  onOpenChangelists?: () => void;
   onRunProjectScript: (script: ProjectScript) => void;
   onAddProjectScript: ComponentProps<typeof ProjectScriptsControl>["onAddScript"];
   onUpdateProjectScript: ComponentProps<typeof ProjectScriptsControl>["onUpdateScript"];
@@ -215,8 +219,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           git:
             offersGit &&
             props.activeProjectName !== undefined &&
-            (folderIsRepo || (!tracksFolders && taskFolder === null)) &&
-            (visible.gitActions || (showChanges && folderIsRepo)),
+            (props.isOtherWorkspace
+              ? visible.changes
+              : (folderIsRepo || (!tracksFolders && taskFolder === null)) &&
+                (visible.gitActions || (showChanges && folderIsRepo))),
           // Also for a project that tracks nothing: a thread can change a submodule.
           repositories: offersGit && density !== "essential" && visible.repositories,
         };
@@ -292,7 +298,14 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               </>
             ) : null,
           git:
-            show.git && props.gitCwd ? (
+            show.git && props.gitCwd && props.isOtherWorkspace ? (
+              <ThreadDetailsWorkspaceRow
+                environmentId={props.environmentId}
+                cwd={props.gitCwd}
+                onOpenChangelists={props.onOpenChangelists}
+                {...(props.onOpenChanges ? { onOpenChanges: props.onOpenChanges } : {})}
+              />
+            ) : show.git && props.gitCwd ? (
               <GitActionsControl
                 compact={density !== "full"}
                 showActions={visible.gitActions}

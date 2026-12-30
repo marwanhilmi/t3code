@@ -117,6 +117,8 @@ export interface ProviderChangeRequest {
   readonly checksState?: PullRequestChecksState | null | undefined;
   /** Absent where the host has no private change requests or names no visibility. */
   readonly visibility?: PullRequestVisibility;
+  /** The host's own name for the state, where it knows more states than `state` does. */
+  readonly hostState?: string;
 }
 
 export interface ProviderChangeRequestSummary {
@@ -444,7 +446,12 @@ export interface PullRequestProviderApi {
   readonly credentialScope?: (input: {
     readonly host: string;
     readonly repository: string;
+    /** The checkout that asks, for a host whose account depends on the folder. */
+    readonly cwd?: string;
   }) => Effect.Effect<string>;
+
+  /** The folder alone decides the `credentialScope`, so another one cannot answer for its viewer. */
+  readonly scopesByFolder?: boolean;
 
   /** `repository` picks the account for a host with a `credentialScope`. */
   readonly getViewer: (input: {
@@ -598,6 +605,8 @@ export interface PullRequestProviderApi {
       readonly headSha?: string | null | undefined;
       /** This read found `threadId` on this change request; it fails for a thread on another. */
       readonly threadVerified?: boolean | undefined;
+      /** Why `verdicts` leaves some out, where it is not for want of write access. */
+      readonly verdictRefusal?: string | undefined;
     },
     PullRequestProviderError
   >;

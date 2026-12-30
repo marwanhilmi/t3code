@@ -8509,5 +8509,14 @@
   "9ccddfede1724878": "espacios en blanco",
   "e3b04ad131fd5924": "contraer archivos",
   "427c3fd406560dff": "daltonismo",
-  "3e97b85dbe7cd3ff": "revisión"
+  "3e97b85dbe7cd3ff": "revisión",
+  "d6f79f38195c3115": "Necesita revisión",
+  "62d19472046956bd": "Necesita correcciones",
+  "c7566fdcd0e8cc39": [["count", "plural", { "one": ["Changelists de Perforce consultadas ", ["count"], " vez"], "other": ["Changelists de Perforce consultadas ", ["count"], " veces"] }]],
+  "ed608992f14942e3": [["count", "plural", { "one": ["Se intentó consultar las changelists de Perforce ", ["count"], " vez"], "other": ["Se intentó consultar las changelists de Perforce ", ["count"], " veces"] }]],
+  "57a021bc5c00d461": [["count", "plural", { "one": ["Changelists de Perforce modificadas ", ["count"], " vez"], "other": ["Changelists de Perforce modificadas ", ["count"], " veces"] }]],
+  "a068dc5e5c86c82a": [["count", "plural", { "one": ["Se intentó modificar las changelists de Perforce ", ["count"], " vez"], "other": ["Se intentó modificar las changelists de Perforce ", ["count"], " veces"] }]],
+  "2658694e4e3791d5": "Rechazada",
+  "512c0fd8ae5f4b68": "Archivada",
+  "8912a4a019a8d47f": "Enviada"
 }

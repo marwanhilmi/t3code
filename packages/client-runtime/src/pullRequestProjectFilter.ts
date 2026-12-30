@@ -3,7 +3,10 @@ import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 interface FilterProject {
   readonly id: ProjectId;
   readonly environmentId: EnvironmentId;
-  readonly repositoryIdentity?: { readonly canonicalKey?: string | undefined } | null | undefined;
+  readonly repositoryIdentity?:
+    | { readonly canonicalKey?: string | undefined; readonly provider?: string | undefined }
+    | null
+    | undefined;
   readonly title: string;
   readonly workspaceRoot: string;
 }

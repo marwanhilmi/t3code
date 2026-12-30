@@ -100,6 +100,9 @@ export function pullRequestProjectChoices<
     projects.filter(
       (project) =>
         !project.isScratch &&
+        (project.repositoryIdentity?.provider === undefined ||
+          sourceControlClients.find(project.repositoryIdentity.provider)?.hostsRepositories !==
+            false) &&
         (input.environmentId === null || project.environmentId === input.environmentId) &&
         (input.servesPullRequests(project.environmentId) || isSelected(project)),
     ),
@@ -426,6 +429,7 @@ export function pullRequestListRowsAreEqual(
       previous.url === next.url &&
       previous.state === next.state &&
       previous.visibility === next.visibility &&
+      previous.hostState === next.hostState &&
       previous.isDraft === next.isDraft &&
       previous.mergeability === next.mergeability &&
       previous.baseBranch === next.baseBranch &&

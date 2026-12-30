@@ -1040,6 +1040,7 @@ const make = Effect.gen(function* () {
     const result: Omit<ReadPullRequestResult, "host" | "repository" | "number" | "url"> = {
       title: detail.title,
       state: detail.state,
+      ...(detail.hostState === undefined ? {} : { hostState: detail.hostState }),
       isDraft: detail.isDraft,
       ...(detail.visibility === undefined ? {} : { visibility: detail.visibility }),
       author: detail.author?.login ?? null,
@@ -1451,6 +1452,7 @@ const make = Effect.gen(function* () {
         const listed = yield* pullRequests
           .list({
             projectId: thread.projectId,
+            includeReviewServers: true,
             state: input.state ?? "open",
             involvement: input.involvement ?? "all",
             limit: input.limit ?? 30,
@@ -1503,6 +1505,7 @@ const make = Effect.gen(function* () {
             headBranch: entry.headBranch,
             baseBranch: entry.baseBranch,
             state: entry.state,
+            ...(entry.hostState === undefined ? {} : { hostState: entry.hostState }),
             isDraft: entry.isDraft,
             reviewDecision: entry.reviewDecision ?? null,
             checksState: entry.checksState ?? null,

@@ -264,6 +264,13 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
           }),
       ),
     );
+    if (handle.kind !== "git") {
+      return yield* new GitManagerError({
+        operation,
+        cwd,
+        detail: "This action needs a Git repository.",
+      });
+    }
     return handle;
   });
 
@@ -286,6 +293,14 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
           }),
       ),
     );
+    if (handle.kind !== "git") {
+      return yield* new GitCommandError({
+        operation,
+        command: "vcs-route",
+        cwd,
+        detail: "This action needs a Git repository.",
+      });
+    }
     return handle;
   });
 
@@ -293,6 +308,18 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
     ensureGitCommand(operation, cwd).pipe(
       Effect.flatMap(({ repository }) => withCheckoutLease(repository.rootPath, pull)),
     );
+
+  // Absent while its flag is off; Git folders then cost no further lookup.
+  const hasPerforce = yield* Effect.cached(Effect.isSuccess(registry.get("perforce")));
+  /** Git would answer for a repository around such a workspace. */
+  const unlessPerforce = Effect.fn("GitWorkflowService.unlessPerforce")(function* <A, E = never>(
+    cwd: string,
+    read: Effect.Effect<A | null, E>,
+  ) {
+    if (!(yield* hasPerforce)) return yield* read;
+    const handle = yield* registry.detect({ cwd }).pipe(Effect.orElseSucceed(() => null));
+    return handle?.kind === "perforce" ? null : yield* read;
+  });
 
   const detectGitRepositoryForStatus = Effect.fn("GitWorkflowService.detectGitRepositoryForStatus")(
     function* (operation: string, cwd: string) {
@@ -307,10 +334,7 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
             }),
         ),
       );
-      if (!handle) {
-        return false;
-      }
-      return true;
+      return handle?.kind === "git";
     },
   );
 
@@ -329,10 +353,23 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
           }),
       ),
     );
-    if (!handle) {
-      return false;
-    }
-    return true;
+    return handle?.kind === "git";
+  });
+
+  const workspaceLocalStatus = Effect.fn("GitWorkflowService.workspaceLocalStatus")(function* (
+    cwd: string,
+  ) {
+    const failure = (cause: VcsError) =>
+      new GitManagerError({
+        operation: "GitWorkflowService.localStatus",
+        cwd,
+        detail: "Failed to read the status of this workspace.",
+        cause,
+      });
+    const handle = yield* registry.detect({ cwd }).pipe(Effect.mapError(failure));
+    return handle?.driver.workspace
+      ? yield* handle.driver.workspace.localStatus(cwd).pipe(Effect.mapError(failure))
+      : nonRepositoryLocalStatus();
   });
 
   const routeGitManager =
@@ -394,7 +431,12 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
     status: Effect.fn("GitWorkflowService.status")(function (input) {
       return detectGitRepositoryForStatus("GitWorkflowService.status", input.cwd).pipe(
         Effect.flatMap((isGitRepository) =>
-          isGitRepository ? gitManager.status(input) : Effect.succeed(nonRepositoryStatus()),
+          isGitRepository
+            ? gitManager.status(input)
+            : Effect.map(workspaceLocalStatus(input.cwd), (local) => ({
+                ...nonRepositoryStatus(),
+                ...local,
+              })),
         ),
       );
     }),
@@ -403,7 +445,7 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
         Effect.flatMap((isGitRepository) =>
           isGitRepository
             ? gitManager.localStatus(input, options)
-            : Effect.succeed(nonRepositoryLocalStatus()),
+            : workspaceLocalStatus(input.cwd),
         ),
       );
     }),
@@ -434,8 +476,11 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
       });
     }),
     upstreamDivergence: Effect.fn("GitWorkflowService.upstreamDivergence")(function* (cwd) {
-      const details = yield* git.statusDetailsRemote(cwd, { refreshUpstream: false });
-      return details.hasUpstream && details.branch !== null
+      const details = yield* unlessPerforce(
+        cwd,
+        git.statusDetailsRemote(cwd, { refreshUpstream: false }),
+      );
+      return details !== null && details.hasUpstream && details.branch !== null
         ? {
             refName: details.branch,
             aheadCount: details.aheadCount,
@@ -453,24 +498,33 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
     }),
     invalidateLocalStatus: gitManager.invalidateLocalStatus,
     invalidateRemoteStatus: gitManager.invalidateRemoteStatus,
-    readStatusRefreshRefs: git.readStatusRefreshRefs,
-    readStatusPoll: git.readStatusPoll,
-    readRefSnapshot: git.readRefSnapshot,
+    readStatusRefreshRefs: Effect.fn("GitWorkflowService.readStatusRefreshRefs")((cwd) =>
+      unlessPerforce(cwd, git.readStatusRefreshRefs(cwd)),
+    ),
+    readStatusPoll: Effect.fn("GitWorkflowService.readStatusPoll")((cwd, ...rest) =>
+      unlessPerforce(cwd, git.readStatusPoll(cwd, ...rest)),
+    ),
+    readRefSnapshot: Effect.fn("GitWorkflowService.readRefSnapshot")((cwd, refs) =>
+      unlessPerforce(cwd, git.readRefSnapshot(cwd, refs)),
+    ),
     invalidateStatus: gitManager.invalidateStatus,
     headPath: Effect.fn("GitWorkflowService.headPath")(function* (cwd) {
       // Clients keep watching threads whose worktree was removed; spawning there fails noisily.
       if (!(yield* fileSystem.exists(cwd).pipe(Effect.orElseSucceed(() => true)))) return null;
-      return yield* git
-        .execute({
-          operation: "GitWorkflowService.headPath",
-          cwd,
-          args: ["rev-parse", "--path-format=absolute", "--git-path", "HEAD"],
-          allowNonZeroExit: true,
-        })
-        .pipe(
-          Effect.map((result) => (result.exitCode === 0 ? result.stdout.trim() || null : null)),
-          Effect.orElseSucceed(() => null),
-        );
+      return yield* unlessPerforce(
+        cwd,
+        git
+          .execute({
+            operation: "GitWorkflowService.headPath",
+            cwd,
+            args: ["rev-parse", "--path-format=absolute", "--git-path", "HEAD"],
+            allowNonZeroExit: true,
+          })
+          .pipe(
+            Effect.map((result) => (result.exitCode === 0 ? result.stdout.trim() || null : null)),
+            Effect.orElseSucceed(() => null),
+          ),
+      );
     }),
     pullCurrentBranch: Effect.fn("GitWorkflowService.pullCurrentBranch")(function (cwd) {
       return withPullCheckoutLease(

@@ -1,5 +1,6 @@
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { PullRequestDetail } from "@t3tools/contracts/pullRequest";
+import { parseUrl } from "@t3tools/shared/url";
 import * as Schema from "effect/Schema";
 
 export const UNDATED_PULL_REQUEST_UPDATED_AT = "1970-01-01T00:00:00.000Z";
@@ -27,6 +28,17 @@ const pullRequestDetailSnapshotKey = (
 
 const decodeDetailSnapshot = Schema.decodeUnknownOption(PullRequestDetail);
 
+/** The host a detail was read from, also where the address alone does not tell what it is. */
+export function changeRequestAddress(
+  detail: Pick<PullRequestDetail, "provider" | "url">,
+): string | null {
+  const link = sourceControlClients.parseChangeRequestUrl(detail.url)?.link;
+  if (link !== undefined) return link.authority ?? link.host;
+  return sourceControlClients.find(detail.provider)?.hostsRepositories === false
+    ? (parseUrl(detail.url)?.host ?? null)
+    : null;
+}
+
 export function resolveDisplayedPullRequestDetail(input: {
   readonly live: PullRequestDetail | null;
   readonly cached: PullRequestDetail | null;
@@ -42,8 +54,7 @@ export function resolveDisplayedPullRequestDetail(input: {
     return null;
   }
   if (input.reference.host === undefined) return input.cached;
-  const link = sourceControlClients.parseChangeRequestUrl(input.cached.url)?.link;
-  return link !== undefined && (link.authority ?? link.host) === input.reference.host.toLowerCase()
+  return changeRequestAddress(input.cached) === input.reference.host.toLowerCase()
     ? input.cached
     : null;
 }

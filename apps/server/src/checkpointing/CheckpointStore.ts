@@ -80,6 +80,9 @@ export class CheckpointStore extends Context.Service<
   {
     readonly isGitRepository: (cwd: string) => Effect.Effect<boolean, CheckpointStoreError>;
 
+    /** Whether the folder can have checkpoints: it is a Git repository or a Perforce workspace. */
+    readonly supportsCheckpoints: (cwd: string) => Effect.Effect<boolean, CheckpointStoreError>;
+
     readonly prepareProjectCheckpoint: (
       cwd: string,
     ) => Effect.Effect<void, never, ProjectStore.ProjectStoreV2>;
@@ -140,6 +143,13 @@ export class CheckpointStore extends Context.Service<
 /** @public */
 export const make = Effect.gen(function* () {
   const vcsRegistry = yield* VcsDriverRegistry.VcsDriverRegistry;
+  // Absent while its flag is off; Git folders then cost no lookup of their configured kind.
+  const hasPerforce = yield* Effect.cached(Effect.isSuccess(vcsRegistry.get("perforce")));
+  const findPerforce = Effect.fn("CheckpointStore.findPerforce")(function* (cwd: string) {
+    if (!(yield* hasPerforce)) return null;
+    const handle = yield* vcsRegistry.detect({ cwd }).pipe(Effect.orElseSucceed(() => null));
+    return handle?.kind === "perforce" ? handle : null;
+  });
   const preparationPermit = yield* Semaphore.make(1);
 
   const prepareProjectCheckpoint = Effect.fn("CheckpointStore.prepareProjectCheckpoint")(
@@ -149,7 +159,8 @@ export const make = Effect.gen(function* () {
       const project = yield* projects.findActiveByWorkspaceRoot(cwd);
       if (Option.isNone(project)) return;
       const root = project.value.workspaceRoot;
-      const handle = yield* vcsRegistry.detect({ cwd: root });
+      if ((yield* findPerforce(root)) !== null) return;
+      const handle = yield* vcsRegistry.detect({ cwd: root, requestedKind: "git" });
       yield* handle?.driver.checkpoints.prepareCheckpoint?.(root) ?? Effect.void;
     },
     (effect) =>
@@ -164,7 +175,9 @@ export const make = Effect.gen(function* () {
   const resolveCheckpoints = Effect.fn("CheckpointStore.resolveCheckpoints")(function* (
     cwd: string,
   ) {
-    const handle = yield* vcsRegistry.resolve({ cwd });
+    // Callers ask `supportsCheckpoints` first; without Perforce, only Git stores checkpoints.
+    const handle =
+      (yield* findPerforce(cwd)) ?? (yield* vcsRegistry.resolve({ cwd, requestedKind: "git" }));
     return handle.driver.checkpoints satisfies VcsCheckpointOps;
   });
 
@@ -172,9 +185,17 @@ export const make = Effect.gen(function* () {
   const isGitRepository: CheckpointStore["Service"]["isGitRepository"] = Effect.fn(
     "CheckpointStore.isGitRepository",
   )(function* (cwd) {
+    // Git would answer for a repository around the workspace.
+    if ((yield* findPerforce(cwd)) !== null) return false;
     if ((yield* vcsRegistry.detect({ cwd, requestedKind: "git" })) !== null) return true;
     const git = yield* vcsRegistry.get("git");
     return (yield* git.detectRepository(cwd)) !== null;
+  });
+
+  const supportsCheckpoints: CheckpointStore["Service"]["supportsCheckpoints"] = Effect.fn(
+    "CheckpointStore.supportsCheckpoints",
+  )(function* (cwd) {
+    return (yield* findPerforce(cwd)) !== null || (yield* isGitRepository(cwd));
   });
 
   const captureCheckpoint: CheckpointStore["Service"]["captureCheckpoint"] = Effect.fn(
@@ -287,6 +308,7 @@ export const make = Effect.gen(function* () {
 
   return CheckpointStore.of({
     isGitRepository,
+    supportsCheckpoints,
     prepareProjectCheckpoint,
     captureCheckpoint,
     resolveCleanHead,

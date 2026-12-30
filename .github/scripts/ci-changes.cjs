@@ -129,6 +129,7 @@ const VITE_TASK_TEST_PACKAGES = new Set([
   "@t3tools/source-control-gitcafe",
   "@t3tools/source-control-github",
   "@t3tools/source-control-gitlab",
+  "@t3tools/source-control-swarm",
   "@t3tools/source-control-tanstack-source",
   "@t3tools/ssh",
   "@t3tools/tailscale",
