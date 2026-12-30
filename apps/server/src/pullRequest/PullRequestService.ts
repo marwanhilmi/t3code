@@ -708,6 +708,7 @@ function withRateLimitBackoff(
       : { unavailableRequirement: api.unavailableRequirement }),
     ...(api.repositoryKey === undefined ? {} : { repositoryKey: api.repositoryKey }),
     ...(api.credentialScope === undefined ? {} : { credentialScope: api.credentialScope }),
+    ...(api.scopesByFolder === undefined ? {} : { scopesByFolder: api.scopesByFolder }),
     ...(api.servesHost === undefined ? {} : { servesHost: api.servesHost }),
     ...(api.readsPublicHostWithoutCheckout === undefined
       ? {}
@@ -1126,11 +1127,19 @@ const make = Effect.gen(function* () {
   });
 
   const listWorkspaceProjects = (
-    filter: Pick<PullRequestListInput, "projectId" | "projectIds" | "host">,
+    filter: Pick<
+      PullRequestListInput,
+      "projectId" | "projectIds" | "host" | "includeReviewServers"
+    >,
   ): Effect.Effect<WorkspaceProjects, PullRequestError> =>
     Effect.flatMap(sharedProjectReads, (shared) => {
       if (shared === null || !shared.open) return readWorkspaceProjects(filter);
-      const key = JSON.stringify([filter.projectId, filter.projectIds, filter.host]);
+      const key = JSON.stringify([
+        filter.projectId,
+        filter.projectIds,
+        filter.host,
+        filter.includeReviewServers,
+      ]);
       const existing = shared.reads.get(key);
       if (existing !== undefined) return existing;
       return Effect.cached(
@@ -1229,12 +1238,18 @@ const make = Effect.gen(function* () {
     project: Omit<SupportedProject, "credentialScope">,
   ): Effect.Effect<SupportedProject> =>
     (
-      project.api.credentialScope?.({ host: project.host, repository: project.repository }) ??
-      Effect.succeed("")
+      project.api.credentialScope?.({
+        host: project.host,
+        repository: project.repository,
+        cwd: project.project.workspaceRoot,
+      }) ?? Effect.succeed("")
     ).pipe(Effect.map((credentialScope) => ({ ...project, credentialScope })));
 
   const readWorkspaceProjects = Effect.fn("PullRequestService.readWorkspaceProjects")(function* (
-    filter: Pick<PullRequestListInput, "projectId" | "projectIds" | "host">,
+    filter: Pick<
+      PullRequestListInput,
+      "projectId" | "projectIds" | "host" | "includeReviewServers"
+    >,
   ): Effect.fn.Return<WorkspaceProjects, PullRequestError> {
     const topologyBefore = yield* projects.topologyRevision;
     syncTopologyRevision(topologyBefore);
@@ -1325,6 +1340,12 @@ const make = Effect.gen(function* () {
       }
       const registered = yield* registry.get(kind);
       const api = registered?.servesHost?.(host) === false ? null : registered;
+      if (
+        filter.includeReviewServers === false &&
+        sourceControlDefinitions.get(kind).hostsRepositories === false
+      ) {
+        continue;
+      }
       if (api !== null) {
         const roots = viewerRoots.get(host);
         if (roots === undefined) viewerRoots.set(host, [project.workspaceRoot]);
@@ -1347,8 +1368,12 @@ const make = Effect.gen(function* () {
           projectRepos.push(repoEntry);
         }
       }
-      if (seen.has(key)) continue;
-      seen.add(key);
+      // Folder-scoped providers (e.g. Swarm) can map one host/repository to different accounts
+      // or mount paths per workspace, so deduplicate those only after resolving credentialScope.
+      if (api?.scopesByFolder !== true) {
+        if (seen.has(key)) continue;
+        seen.add(key);
+      }
       if (api === null) {
         const counted = unimplemented.get(host);
         if (counted === undefined) unimplemented.set(host, { kind, projectCount: 1 });
@@ -1424,11 +1449,38 @@ const make = Effect.gen(function* () {
         clearFullWorkspaceRepoIndex();
       }
     }
+    const resolvedSupported = yield* Effect.forEach(supported, withCredentialScope, {
+      concurrency: REPOSITORY_CONCURRENCY,
+    });
+    const dedupedSupported: SupportedProject[] = [];
+    const seenScoped = new Set<string>();
+    const seenCursorKeys = new Set<string>();
+    for (const entry of resolvedSupported) {
+      if (entry.api.scopesByFolder === true) {
+        const scopedAccountKey = credentialKey(entry.host, entry.credentialScope);
+        const accountRoots = viewerRoots.get(scopedAccountKey);
+        if (accountRoots === undefined) {
+          viewerRoots.set(scopedAccountKey, [entry.project.workspaceRoot]);
+        } else if (!accountRoots.includes(entry.project.workspaceRoot)) {
+          accountRoots.push(entry.project.workspaceRoot);
+        }
+        const mountUrl = entry.project.repositoryIdentity?.webUrl?.toLowerCase() ?? "";
+        const scopedKey = `${entry.cursorKey}\0${entry.credentialScope}\0${mountUrl}`;
+        if (seenScoped.has(scopedKey)) continue;
+        seenScoped.add(scopedKey);
+        const cursorKey = seenCursorKeys.has(entry.cursorKey)
+          ? `${entry.cursorKey}#${entry.credentialScope}${mountUrl === "" ? "" : `@${mountUrl}`}`
+          : entry.cursorKey;
+        seenCursorKeys.add(cursorKey);
+        dedupedSupported.push(cursorKey === entry.cursorKey ? entry : { ...entry, cursorKey });
+      } else {
+        seenCursorKeys.add(entry.cursorKey);
+        dedupedSupported.push(entry);
+      }
+    }
     return {
       projects: expanded,
-      supported: yield* Effect.forEach(supported, withCredentialScope, {
-        concurrency: REPOSITORY_CONCURRENCY,
-      }),
+      supported: dedupedSupported,
       unimplemented,
       viewerRoots,
       refinedProjectIdsByHost,
@@ -1726,8 +1778,11 @@ const make = Effect.gen(function* () {
           );
           const { host, api, credentialScope: scope } = forAccount[0]!;
           // Include deduplicated checkouts too; one unreadable worktree must not mark the whole host signed out.
+          const ownRoots = forAccount.map(({ project }) => project.workspaceRoot);
           const roots =
-            viewerRoots.get(host) ?? forAccount.map(({ project }) => project.workspaceRoot);
+            api.scopesByFolder === true
+              ? (viewerRoots.get(accountKey) ?? ownRoots)
+              : (viewerRoots.get(host) ?? ownRoots);
           // A scoped provider names the account of the repository it is asked about.
           const repository =
             scope === "" ? null : forAccount.map((project) => project.repository).toSorted()[0]!;
@@ -1829,6 +1884,7 @@ const make = Effect.gen(function* () {
         ? {}
         : { checksState: input.item.checksState }),
       ...(input.item.visibility === undefined ? {} : { visibility: input.item.visibility }),
+      ...(input.item.hostState === undefined ? {} : { hostState: input.item.hostState }),
       viewerReviewRequested:
         input.item.author?.login.toLowerCase() !== viewer &&
         input.item.reviewRequestLogins.some((login) => login.toLowerCase() === viewer),
@@ -1846,11 +1902,19 @@ const make = Effect.gen(function* () {
     const epochAtStart = epochCounter;
     const continuation = yield* decodeCursors(input.cursors);
     const {
-      supported: projects,
-      unimplemented,
+      supported,
+      unimplemented: allUnimplemented,
       viewerRoots,
       refinedProjectIdsByHost,
-    } = yield* listWorkspaceProjects(input);
+    } = yield* listWorkspaceProjects({
+      ...input,
+      includeReviewServers: input.includeReviewServers === true,
+    });
+    const isListed = (kind: SourceControlProviderKind) =>
+      input.includeReviewServers === true ||
+      sourceControlDefinitions.get(kind).hostsRepositories !== false;
+    const unimplemented = new Map([...allUnimplemented].filter(([, { kind }]) => isListed(kind)));
+    const projects = supported.filter(({ kind }) => isListed(kind));
     const projectCounts = new Map<string, number>();
     for (const { host } of projects) {
       projectCounts.set(host, (projectCounts.get(host) ?? 0) + 1);
@@ -2595,6 +2659,9 @@ const make = Effect.gen(function* () {
             ...(changeRequest.visibility === undefined
               ? {}
               : { visibility: changeRequest.visibility }),
+            ...(changeRequest.hostState === undefined
+              ? {}
+              : { hostState: changeRequest.hostState }),
           })),
         ),
       ),
@@ -3140,9 +3207,10 @@ const make = Effect.gen(function* () {
           Effect.flatMap((viewer): Effect.Effect<void, PullRequestError> => {
             if (!viewer.verdicts.includes(input.verdict)) {
               return refuse(
-                `You need write access on this repository to ${
-                  VERDICT_LABELS[input.verdict]
-                } a change request.`,
+                viewer.verdictRefusal ??
+                  `You need write access on this repository to ${
+                    VERDICT_LABELS[input.verdict]
+                  } a change request.`,
               );
             }
             if (input.comments.length > 0 && !viewer.comment) {
@@ -3998,6 +4066,7 @@ const make = Effect.gen(function* () {
         query,
         cutToLimit,
         brief,
+        includeReviewServers,
         cursorEntries,
       ] = JSON.parse(key) as [
         number,
@@ -4009,6 +4078,7 @@ const make = Effect.gen(function* () {
         string | null,
         number | null,
         string | null,
+        boolean,
         boolean,
         boolean,
         ReadonlyArray<[string, string]> | null,
@@ -4024,6 +4094,7 @@ const make = Effect.gen(function* () {
         ...(query === null ? {} : { query }),
         cutToLimit,
         brief,
+        includeReviewServers,
         ...(cursorEntries === null ? {} : { cursors: Object.fromEntries(cursorEntries) }),
       } as Parameters<typeof listUncached>[0]);
     },
@@ -4062,6 +4133,7 @@ const make = Effect.gen(function* () {
       input.query?.normalize("NFC") ?? null,
       input.cutToLimit === true,
       input.brief === true,
+      input.includeReviewServers === true,
       input.cursors === undefined
         ? null
         : Object.entries(input.cursors).toSorted(([left], [right]) => left.localeCompare(right)),
@@ -4530,9 +4602,11 @@ const make = Effect.gen(function* () {
     if (wanted === undefined) return Effect.succeed(input);
     return read(input).pipe(
       Effect.flatMap(({ commits }) => {
-        const listed = /^[0-9a-f]{7,64}$/.test(wanted)
-          ? commits.filter((commit) => commit.oid.toLowerCase().startsWith(wanted))
-          : [];
+        const isShortened = /^[0-9a-f]{7,64}$/.test(wanted);
+        // A review server's versions are listed as commits too, and have short names of their own.
+        const listed = commits.filter(({ oid }) =>
+          isShortened ? oid.toLowerCase().startsWith(wanted) : oid.toLowerCase() === wanted,
+        );
         const [commit] = listed;
         return commit !== undefined && listed.length === 1
           ? Effect.succeed({ ...input, commit: commit.oid })

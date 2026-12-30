@@ -95,8 +95,11 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as VcsProjectConfig from "../vcs/VcsProjectConfig.ts";
+import * as SwarmConnections from "../sourceControl/swarm/SwarmConnections.ts";
+import * as WorkspaceChangelists from "../vcs/WorkspaceChangelists.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
 import * as WorkflowForge from "../workflows/WorkflowForge.ts";
+import * as KnownWorkspaces from "../workspace/KnownWorkspaces.ts";
 import * as LayoutCommandApprovals from "../workspace/LayoutCommandApprovals.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
@@ -290,7 +293,13 @@ const layerVcsStatusAndTasks = Layer.mergeAll(
   TaskFolders.layer,
 ).pipe(Layer.provideMerge(layerGitWorkflow));
 
-const layerRuntime = RuntimeLayer.layerProduction.pipe(Layer.provideMerge(layerVcsStatusAndTasks));
+const layerWithChangelists = WorkspaceChangelists.layer.pipe(
+  Layer.provide(SwarmConnections.layer),
+  Layer.provide(KnownWorkspaces.layer),
+  Layer.provideMerge(layerVcsStatusAndTasks),
+);
+
+const layerRuntime = RuntimeLayer.layerProduction.pipe(Layer.provideMerge(layerWithChangelists));
 
 const layerPeerCore = Layer.mergeAll(PeerLinks.layer, HandoffGit.layer).pipe(
   Layer.provideMerge(layerRuntime),

@@ -9,6 +9,7 @@ import {
   normalizeGitRemoteUrl,
 } from "@t3tools/shared/git";
 import { isSshRemoteUrl } from "@t3tools/shared/sourceControl";
+import type * as Cause from "effect/Cause";
 import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
 import * as Data from "effect/Data";
@@ -54,7 +55,7 @@ export class RepositoryIdentityUnavailableError extends Schema.TaggedError<Repos
   },
 ) {
   override get message(): string {
-    return "Git did not answer while reading the repository identity.";
+    return "The repository identity could not be read.";
   }
 }
 
@@ -643,6 +644,33 @@ export const make = Effect.fn("RepositoryIdentityResolver.make")(function* (
 
   return RepositoryIdentityResolver.of({ resolve });
 });
+
+/**
+ * A Perforce workspace has no remote, so it is known by the Swarm server that holds its reviews.
+ * One without Swarm resolves as before, which also finds a Git remote in the same folder.
+ */
+export function withPerforce(
+  remotes: RepositoryIdentityResolver["Service"],
+  perforce: {
+    readonly isPerforce: (cwd: string) => Effect.Effect<boolean>;
+    readonly identity: (
+      cwd: string,
+    ) => Effect.Effect<RepositoryIdentity | null, Cause.YieldableError>;
+  },
+): RepositoryIdentityResolver["Service"] {
+  return RepositoryIdentityResolver.of({
+    // Untraced: delegates directly to traced `perforce.identity` and `remotes.resolve`.
+    resolve: Effect.fnUntraced(function* (cwd, options) {
+      if (yield* perforce.isPerforce(cwd)) {
+        const identity = yield* perforce
+          .identity(cwd)
+          .pipe(Effect.mapError((cause) => new RepositoryIdentityUnavailableError({ cwd, cause })));
+        if (identity !== null) return identity;
+      }
+      return yield* remotes.resolve(cwd, options);
+    }),
+  });
+}
 
 export const layer = Layer.effect(RepositoryIdentityResolver, make()).pipe(
   Layer.provide(ProcessRunner.layer),

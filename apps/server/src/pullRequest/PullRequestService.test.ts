@@ -333,6 +333,93 @@ it.effect(
     }),
 );
 
+it.effect("lists a review server that hosts no repositories only when asked to", () =>
+  Effect.gen(function* () {
+    const kind = SourceControlProviderKind.make("swarm");
+    const service = yield* makeService({
+      projects: [
+        {
+          ...project({ id: "p1", title: "depot", workspaceRoot: "/depot" }),
+          repositoryIdentity: {
+            canonicalKey: "swarm.example.com/swarm/reviews",
+            locator: {
+              source: "git-remote",
+              remoteName: "swarm",
+              remoteUrl: "https://swarm.example.com/swarm/reviews",
+            },
+            webUrl: "https://swarm.example.com/reviews",
+            displayName: "swarm/reviews",
+            provider: kind,
+            owner: "swarm",
+            name: "reviews",
+          },
+        },
+      ],
+      providers: [
+        fakePullRequestProvider(kind, {
+          listChangeRequests: () =>
+            Effect.succeed({
+              items: [{ ...changeRequest(7, "2026-07-02T00:00:00Z"), hostState: "needsRevision" }],
+              truncated: false,
+              continues: false,
+            }),
+        }),
+      ],
+    });
+    const pullRequests = yield* service.list({ state: "open" });
+    assert.deepStrictEqual([pullRequests.entries, pullRequests.providers], [[], []]);
+    const reviews = yield* service.list({ state: "open", includeReviewServers: true });
+    assert.deepStrictEqual(
+      reviews.entries.map(({ number, hostState }) => [number, hostState]),
+      [[7, "needsRevision"]],
+    );
+  }),
+);
+
+it.effect("reads each folder's reviews as the account of that folder", () =>
+  Effect.gen(function* () {
+    const kind = SourceControlProviderKind.make("swarm");
+    const reviews = (id: string, workspaceRoot: string, host: string) => ({
+      ...project({ id, title: id, workspaceRoot }),
+      repositoryIdentity: {
+        canonicalKey: `${host}/swarm/reviews`,
+        locator: {
+          source: "git-remote" as const,
+          remoteName: "swarm",
+          remoteUrl: `https://${host}/swarm/reviews`,
+        },
+        webUrl: `https://${host}/reviews`,
+        displayName: "swarm/reviews",
+        provider: kind,
+        owner: "swarm",
+        name: "reviews",
+      },
+    });
+    const accountOf = (cwd: string) => cwd.split("/").at(-1)!;
+    const service = yield* makeService({
+      projects: [
+        reviews("p1", "/z/bob", "swarm.example.com"),
+        reviews("p2", "/a/alice", "swarm.example.com"),
+      ],
+      providers: [
+        fakePullRequestProvider(kind, {
+          scopesByFolder: true,
+          credentialScope: ({ cwd }) => Effect.succeed(accountOf(cwd!)),
+          getViewer: ({ cwd }) => Effect.succeed(accountOf(cwd)),
+          listChangeRequests: () =>
+            Effect.succeed({
+              items: [changeRequest(7, "2026-07-02T00:00:00Z")],
+              truncated: false,
+              continues: false,
+            }),
+        }),
+      ],
+    });
+    const { viewers } = yield* service.list({ state: "open", includeReviewServers: true });
+    assert.deepStrictEqual(viewers, { "swarm.example.com": "bob" });
+  }),
+);
+
 it.effect("lists GitHub Enterprise PRs for a stored unknown repository after host discovery", () =>
   Effect.gen(function* () {
     const service = yield* makeService({
@@ -1510,6 +1597,39 @@ it.effect("stops new reads only for shared rate limits and leaves manual actions
       paused.errors.map((error) => error.message),
       ["Reads of acme/web are paused due to a rate limit. Retry at 1970-01-01T00:00:30.000Z."],
     );
+  }),
+);
+
+it.effect("says why a verdict is refused where the host knows a better reason", () =>
+  Effect.gen(function* () {
+    let reason: string | undefined;
+    const service = yield* makeService({
+      projects: [project({ id: "p1", title: "web", workspaceRoot: "/a", repository: "acme/web" })],
+      providers: [
+        fakePullRequestProvider(SourceControlProviderKind.make("github"), {
+          getViewerPermissions: () =>
+            Effect.succeed({
+              actions: [],
+              comment: true,
+              resolve: true,
+              verdicts: ["comment"],
+              requestReviewers: true,
+              verdictRefusal: reason,
+            }),
+        }),
+      ],
+    });
+    const approve = service.submitReview({
+      projectId: "p1" as ProjectId,
+      repository: "acme/web",
+      number: 1,
+      verdict: "approve",
+      body: "",
+      comments: [],
+    });
+    assert.include((yield* Effect.flip(approve)).message, "You need write access");
+    reason = "A vote on your own review does not count.";
+    assert.include((yield* Effect.flip(approve)).message, reason);
   }),
 );
 
@@ -3112,7 +3232,7 @@ it.effect("reads a commit's diff only for a commit the change request lists", ()
       projects: [project({ id: "p1", title: "web", workspaceRoot: "/a", repository: "acme/web" })],
       providers: [
         fakePullRequestProvider(SourceControlProviderKind.make("github"), {
-          ...activityListing(listed, "b".repeat(40)),
+          ...activityListing(listed, "b".repeat(40), "v1", "v12"),
           getDiff: (input) =>
             Effect.sync(() => {
               read.push(input.commit);
@@ -3135,7 +3255,7 @@ it.effect("reads a commit's diff only for a commit the change request lists", ()
 
     // An agent read without commits must not replace the list used to authorize commit diffs.
     assert.deepStrictEqual((yield* service.activity(ref, "conversation")).commits, []);
-    for (const commit of ["c".repeat(40), "abcdef", "A".repeat(41), ""]) {
+    for (const commit of ["c".repeat(40), "abcdef", "A".repeat(41), "", "v", "v2"]) {
       const diff = yield* service.diff({ ...ref, commit }).pipe(Effect.flip);
       const contents = yield* service
         .diffFileContents({ ...ref, ...file, commit })
@@ -3148,6 +3268,10 @@ it.effect("reads a commit's diff only for a commit the change request lists", ()
     yield* service.diff({ ...ref, commit: "AAAAAAA" });
     yield* service.diffFileContents({ ...ref, ...file, commit: "aaaaaaa" });
     assert.deepStrictEqual(read, [listed, listed]);
+
+    // A review server's versions.
+    yield* service.diff({ ...ref, commit: "v1" });
+    assert.strictEqual(read.at(-1), "v1");
   }),
 );
 

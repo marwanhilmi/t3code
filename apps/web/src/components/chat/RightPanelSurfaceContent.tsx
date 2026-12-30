@@ -25,12 +25,14 @@ import {
   type RightPanelSurface,
   useRightPanelStore,
 } from "../../rightPanelStore";
+import { useProject } from "../../state/entities";
 import {
   PersistentThreadTerminalPanel,
   type PersistentThreadTerminalPanelProps,
 } from "../PersistentThreadTerminals";
 import { IssueGlyph } from "../issue/issuePresentation";
 import { getConfiguredPreviewUrls } from "../preview/previewEmptyStateLogic";
+import { isSwarmReview } from "../perforce/swarmReview.logic";
 import { pullRequestPanelContext } from "../pullRequest/pullRequestDetail.logic";
 import { PullRequestDetailGhost } from "../pullRequest/PullRequestGhosts";
 import { PullRequestsUnavailableState } from "../pullRequest/PullRequestsUnavailableState";
@@ -38,6 +40,8 @@ import { isOfficeDocumentSurface, keptDocumentSurfaceIds } from "./rightPanelKep
 import {
   IssueDetailPanel,
   loadPullRequestDetailPanel,
+  PerforcePanel,
+  SwarmReviewPanel,
   ThreadPullRequestsPanel,
 } from "./rightPanelSurfacePreload";
 
@@ -251,6 +255,15 @@ function FilePanel(
 function SelectedSurface(props: RightPanelSurfaceContentProps) {
   const { surface, threadRef, visible, onCloseSurface } = props;
   const gt = useGT();
+  const reviewProvider = useProject(
+    surface?.kind === "pull-request"
+      ? {
+          environmentId:
+            (surface.environmentId as EnvironmentId | undefined) ?? props.environmentId,
+          projectId: surface.projectId as ProjectId,
+        }
+      : null,
+  )?.repositoryIdentity?.provider;
   if (surface === null) return null;
   switch (surface.kind) {
     case "preview":
@@ -297,6 +310,46 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
             title={gt`Pull requests unavailable`}
             error={gt`Update this environment's T3 Code server to browse pull requests.`}
           />
+        );
+      }
+      if (isSwarmReview(surface, reviewProvider)) {
+        const swarmInitialTab =
+          surface.detailTab === "code"
+            ? "files"
+            : surface.detailTab === "summary"
+              ? "overview"
+              : undefined;
+        return (
+          <Suspense fallback={null}>
+            <SwarmReviewPanel
+              key={`${scopedThreadKey(threadRef)}:${surface.id}`}
+              environmentId={
+                (surface.environmentId as EnvironmentId | undefined) ?? props.environmentId
+              }
+              threadRef={threadRef}
+              composerDraftTarget={props.composerDraftTarget}
+              projectId={surface.projectId as ProjectId}
+              host={surface.host}
+              number={surface.number}
+              initialTab={swarmInitialTab}
+              onTabChange={(tab) =>
+                useRightPanelStore
+                  .getState()
+                  .setPullRequestDetailTab(
+                    threadRef,
+                    surface.id,
+                    tab === "files" ? "code" : "summary",
+                  )
+              }
+              revealUrl={surface.revealUrl}
+              onRevealSettled={(revealUrl) =>
+                useRightPanelStore
+                  .getState()
+                  .settlePullRequestReveal(threadRef, surface.id, revealUrl)
+              }
+              onBack={pullRequest.onBack}
+            />
+          </Suspense>
         );
       }
       return (
@@ -405,6 +458,21 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
       return (
         <Suspense fallback={null}>
           <ThreadPullRequestsPanel threadRef={threadRef} />
+        </Suspense>
+      );
+    case "perforce":
+      return (
+        <Suspense fallback={null}>
+          <PerforcePanel
+            key={scopedThreadKey(threadRef)}
+            environmentId={props.environmentId}
+            threadRef={threadRef}
+            composerDraftTarget={props.composerDraftTarget}
+            projectId={props.pullRequest.projectId}
+            cwd={props.files.workspaceRoot ?? null}
+            workspaceRevision={props.workspaceRevision}
+            surface={surface}
+          />
         </Suspense>
       );
     case "subagents":

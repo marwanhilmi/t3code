@@ -165,7 +165,13 @@ const stageRuntimeExternals = Effect.fn("stageRuntimeExternals")(function* (inpu
     });
   }
   const dependencies = {
-    ...selectCliRuntimeExternalDependencies(serverDependencies),
+    // SEA builds disable the native p4 sidecar (`HostProcess.IsExecutable`), so skip bundling its
+    // ~11 MB native library while keeping `@rip4/p4` (CliTransport) and `@rip4/swarm`.
+    ...Object.fromEntries(
+      Object.entries(selectCliRuntimeExternalDependencies(serverDependencies)).filter(
+        ([name]) => name !== "@rip4/p4-native" && !name.startsWith("@rip4/libp4x-"),
+      ),
+    ),
     ...resolveFffNativeDependencies(input.platform, input.arch, fffNodeVersion),
   };
   const patchedDependencies = createStagePatchedDependencies(

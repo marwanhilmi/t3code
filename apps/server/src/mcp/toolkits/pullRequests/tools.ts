@@ -636,6 +636,7 @@ export const ReadPullRequestResult = Schema.Struct({
   ...PullRequestIdentity,
   title: Schema.String,
   state: PullRequestState,
+  hostState: Schema.optional(TrimmedNonEmptyString),
   isDraft: Schema.Boolean,
   visibility: Schema.optional(PullRequestVisibility).annotate({
     description: "Only on a host with private PRs.",
@@ -756,6 +757,7 @@ export const ListPullRequestsResult = Schema.Struct({
       headBranch: Schema.String,
       baseBranch: Schema.String,
       state: PullRequestState,
+      hostState: Schema.optional(TrimmedNonEmptyString),
       isDraft: Schema.Boolean,
       reviewDecision: Schema.NullOr(PullRequestReviewDecision),
       checksState: Schema.NullOr(PullRequestChecksState),

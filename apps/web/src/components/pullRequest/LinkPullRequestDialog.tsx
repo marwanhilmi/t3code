@@ -5,6 +5,7 @@ import {
   pullRequestLinkProject,
   resolveLinkPullRequestInput,
 } from "@t3tools/client-runtime/pull-request-link-input";
+import { normalizeThreadPullRequestKey } from "@t3tools/client-runtime/thread-pull-requests";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useAtomValue } from "@effect/atom-react";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -175,7 +176,11 @@ function LinkPullRequestDialog({ open, threadRef, onOpenChange }: LinkPullReques
     {
       reference,
       project: ownProject,
-      hasProject: (reference) => linking.canLink(reference.url),
+      hasProject: (candidate) =>
+        linking.canLink(candidate.url) ||
+        (ownProject?.baseWebUrl !== undefined &&
+          candidate.host.toLowerCase() === ownProject.host.toLowerCase() &&
+          candidate.repository.toLowerCase() === ownProject.repository.toLowerCase()),
     },
     resolveMessage,
   );
@@ -187,8 +192,13 @@ function LinkPullRequestDialog({ open, threadRef, onOpenChange }: LinkPullReques
     submittingRef.current = true;
     setSubmitError(null);
     setPending(true);
+    const target = normalizeThreadPullRequestKey({
+      host: resolved.link.host,
+      repository: resolved.link.repository,
+      number: resolved.link.number,
+    });
     const result = await settlePromise(() =>
-      linking.changeLink(threadRef, resolved.link.url, true),
+      linking.changeLink(threadRef, resolved.link.url, true, target),
     );
     submittingRef.current = false;
     setPending(false);

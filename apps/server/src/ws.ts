@@ -34,6 +34,7 @@ import {
   ThreadId,
   type MessageId,
 } from "@t3tools/contracts/baseSchemas";
+import { ChangelistError } from "@t3tools/contracts/changelists";
 import {
   PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES,
   ChatAttachmentId,
@@ -306,6 +307,7 @@ import * as KnownWorkspaces from "./workspace/KnownWorkspaces.ts";
 import * as WorkspaceFileSystem from "./workspace/WorkspaceFileSystem.ts";
 import { readWorkflowScript } from "./orchestration-v2/workflowScriptQuery.ts";
 import * as WorkspacePaths from "./workspace/WorkspacePaths.ts";
+import * as WorkspaceChangelists from "./vcs/WorkspaceChangelists.ts";
 import * as VcsStatusBroadcaster from "./vcs/VcsStatusBroadcaster.ts";
 import * as VcsProvisioningService from "./vcs/VcsProvisioningService.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
@@ -360,8 +362,6 @@ import * as SourceControlSignIn from "./sourceControl/SourceControlSignIn.ts";
 import * as SourceControlBuiltInDrivers from "./sourceControl/builtInDrivers.ts";
 import * as SourceControlProviderRegistry from "./sourceControl/SourceControlProviderRegistry.ts";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
-import * as VcsDriverRegistry from "./vcs/VcsDriverRegistry.ts";
-import * as VcsProjectConfig from "./vcs/VcsProjectConfig.ts";
 import * as PairingGrantStore from "./auth/PairingGrantStore.ts";
 import * as SessionStore from "./auth/SessionStore.ts";
 import { failEnvironmentAuthInvalid, failEnvironmentInternal } from "./auth/http.ts";
@@ -2263,7 +2263,10 @@ export const refreshGitStatus = (
 
 const captureBeforeCheckout = (operation: string, cwd: string) =>
   Effect.context<Effect.Services<ReturnType<typeof assertCheckoutIdle>>>().pipe(
-    Effect.map((services) => assertCheckoutIdle(operation, cwd).pipe(Effect.provide(services))),
+    Effect.map(
+      (services) => (workspaceRoot?: string) =>
+        assertCheckoutIdle(operation, cwd, workspaceRoot).pipe(Effect.provide(services)),
+    ),
   );
 
 export const runGitStackedActionStream = (
@@ -3534,6 +3537,7 @@ const layerWsRpc = (
         const externalLauncher = yield* ExternalLauncher.ExternalLauncher;
         const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
         const review = yield* ReviewService.ReviewService;
+        const changelists = yield* WorkspaceChangelists.WorkspaceChangelists;
         const vcsProvisioning = yield* VcsProvisioningService.VcsProvisioningService;
         const vcsStatusBroadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
         const previewManager = yield* PreviewManager.PreviewManager;
@@ -5014,7 +5018,9 @@ const layerWsRpc = (
                   input.cwd,
                 ).pipe(
                   Effect.flatMap((beforeCheckout) =>
-                    gitWorkflow.preparePullRequestThread(input, { beforeCheckout }),
+                    gitWorkflow.preparePullRequestThread(input, {
+                      beforeCheckout: beforeCheckout(),
+                    }),
                   ),
                 )
               : gitWorkflow.preparePullRequestThread(input)
@@ -5073,7 +5079,7 @@ const layerWsRpc = (
             (input.switchRef
               ? captureBeforeCheckout("GitWorkflowService.createRef", input.cwd).pipe(
                   Effect.flatMap((beforeCheckout) =>
-                    gitWorkflow.createRef(input, { beforeCheckout }),
+                    gitWorkflow.createRef(input, { beforeCheckout: beforeCheckout() }),
                   ),
                 )
               : gitWorkflow.createRef(input)
@@ -5086,13 +5092,37 @@ const layerWsRpc = (
             ),
           [WS_METHODS.vcsSwitchRef]: (input) =>
             captureBeforeCheckout("GitWorkflowService.switchRef", input.cwd).pipe(
-              Effect.flatMap((beforeCheckout) => gitWorkflow.switchRef(input, { beforeCheckout })),
+              Effect.flatMap((beforeCheckout) =>
+                gitWorkflow.switchRef(input, { beforeCheckout: beforeCheckout() }),
+              ),
               Effect.tap(() => vcsStatusBroadcaster.refreshAfterCheckout(input.cwd)),
             ),
           [WS_METHODS.vcsInit]: (input) =>
             vcsProvisioning
               .initRepository(input)
               .pipe(Effect.tap(() => refreshStatusForCwd(input.cwd))),
+          [WS_METHODS.changelistsList]: (input) => changelists.list(input),
+          [WS_METHODS.changelistsRun]: (input) =>
+            WorkspaceChangelists.changelistActionRewritesFiles(input.action)
+              ? captureBeforeCheckout("WorkspaceChangelists.run", input.cwd).pipe(
+                  Effect.flatMap((assertIdle) =>
+                    changelists.run(input, (workspaceRoot) =>
+                      assertIdle(workspaceRoot).pipe(
+                        Effect.mapError(
+                          (cause) =>
+                            new ChangelistError({
+                              operation: input.action.type,
+                              cwd: input.cwd,
+                              detail:
+                                "An agent is still working in this workspace. Wait for it to finish, or stop it first.",
+                              cause,
+                            }),
+                        ),
+                      ),
+                    ),
+                  ),
+                )
+              : changelists.run(input),
           [WS_METHODS.reviewGetBranchCommits]: (input) => review.getBranchCommits(input),
           [WS_METHODS.reviewGetDiffFileContents]: (input) => review.getDiffFileContents(input),
           [WS_METHODS.previewOpen]: (input) => previewManager.open(input),
@@ -5329,6 +5359,8 @@ export const layer = Layer.unwrap(
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
     const sql = yield* SqlClient.SqlClient;
+    // One for all connections: a driver can keep a session with its server and files on disk.
+    const sourceControlDiscovery = yield* SourceControlDiscovery.SourceControlDiscovery;
     return makeWsRoute((connection) =>
       RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
         Effect.provide(
@@ -5380,16 +5412,9 @@ export const layer = Layer.unwrap(
               Layer.provide(Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing)),
               Layer.provide(Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff)),
               Layer.provide(
-                SourceControlDiscovery.layer.pipe(
-                  Layer.provide(
-                    SourceControlProviderRegistry.layer.pipe(
-                      Layer.provide(SourceControlBuiltInDrivers.layer),
-                      Layer.provideMerge(GitVcsDriver.layer),
-                      Layer.provide(
-                        VcsDriverRegistry.layer.pipe(Layer.provide(VcsProjectConfig.layer)),
-                      ),
-                    ),
-                  ),
+                Layer.succeed(
+                  SourceControlDiscovery.SourceControlDiscovery,
+                  sourceControlDiscovery,
                 ),
               ),
             ),
@@ -5398,4 +5423,16 @@ export const layer = Layer.unwrap(
       ),
     );
   }),
-).pipe(Layer.provide(NpmRelease.layer));
+).pipe(
+  Layer.provide(
+    SourceControlDiscovery.layer.pipe(
+      Layer.provide(
+        SourceControlProviderRegistry.layer.pipe(
+          Layer.provide(SourceControlBuiltInDrivers.layer),
+          Layer.provideMerge(GitVcsDriver.layer),
+        ),
+      ),
+    ),
+  ),
+  Layer.provide(NpmRelease.layer),
+);

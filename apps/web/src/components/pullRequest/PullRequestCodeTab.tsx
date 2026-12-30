@@ -531,6 +531,8 @@ function PullRequestCodeTab({
 }) {
   const gt = useGT();
   const messages = useMessages();
+  // A host of reviews alone keeps versions of the whole change, where Git hosts list commits.
+  const hasVersions = sourceControlClients.get(detail.provider).hostsRepositories === false;
   const fixFindingLabel = requestedFixFindingLabel ?? gt`Fix in a thread`;
   const resolvedTheme = useRenderedAppearance();
   const diffThemeName = useDiffThemeName(resolvedTheme);
@@ -1387,6 +1389,7 @@ function PullRequestCodeTab({
       // Host thread ids can collide across pull requests.
       key={`${reference.projectId}#${reference.number}:${thread.id}`}
       thread={thread}
+      showState={!hasVersions || thread.canResolve === true}
       workspaceRoot={detail.workspaceRoot}
       canReply={review.reply}
       canResolve={review.resolve && canResolvePullRequestThread(detail, thread)}
@@ -1544,7 +1547,8 @@ function PullRequestCodeTab({
     );
   };
 
-  const scopeLabel = selectedCommit ? selectedCommit.messageHeadline : gt`All commits`;
+  const wholeChangeLabel = hasVersions ? gt`Latest version` : gt`All commits`;
+  const scopeLabel = selectedCommit ? selectedCommit.messageHeadline : wholeChangeLabel;
   const reportedFileCount = selectedCommit ? selectedCommit.changedFiles : detail.changedFiles;
   const scopeFileCount = hideTestFiles ? 0 : (reportedFileCount ?? 0);
   const fileCount = Math.max(scopeFileCount, files.length);
@@ -1607,9 +1611,7 @@ function PullRequestCodeTab({
                 onValueChange={(value) => onSelectedCommitChange(value === "all" ? null : value)}
               >
                 <DropdownMenuRadioItem value="all" closeOnClick>
-                  <span>
-                    <T>All commits</T>
-                  </span>
+                  <span>{wholeChangeLabel}</span>
                 </DropdownMenuRadioItem>
                 {orderedCommits.slice(0, visibleCommitCount).map((entry) => (
                   <DropdownMenuRadioItem key={entry.oid} value={entry.oid} closeOnClick>
@@ -1781,12 +1783,14 @@ function PullRequestCodeTab({
             <SharedTooltipTrigger
               render={<span className="flex shrink-0 items-center" />}
               label={
-                <>
+                hasVersions ? (
+                  <T>Line comments go on the latest version, so switch to it to write one.</T>
+                ) : (
                   <T>
                     A comment is anchored to the whole change, so switch to All commits to write
                     one.
                   </T>
-                </>
+                )
               }
               side="bottom"
             >
@@ -2103,7 +2107,9 @@ function PullRequestCodeTab({
                 other: "pull request",
               },
             )} has no file changes.`
-          : gt`This commit has no file changes.`}
+          : hasVersions
+            ? gt`This version has no file changes.`
+            : gt`This commit has no file changes.`}
       </p>,
     );
   }

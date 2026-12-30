@@ -284,6 +284,7 @@ describe("applyGitStatusStreamEvent", () => {
   it("preserves local-only fields when applying a remote update", () => {
     const current: VcsStatusResult = {
       isRepo: true,
+      workspace: { kind: "perforce", name: "dev-main" },
       sourceControlProvider: {
         kind: SourceControlProviderKind.make("github"),
         name: "GitHub",

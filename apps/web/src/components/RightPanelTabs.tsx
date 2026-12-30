@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { mSource, msg, T, useGT, useMessages } from "gt-react";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import {
+  preloadPerforcePanel,
   preloadPullRequestDetailPanel,
   preloadRightPanelSurface,
   preloadThreadPullRequestsPanel,
@@ -33,6 +34,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
+  ListChecksIcon,
   Bot,
   CircleDotIcon,
   Smartphone,
@@ -172,6 +174,8 @@ export interface RightPanelTabsProps {
   onAddFiles: () => void;
   onAddPullRequest: () => void;
   onAddPullRequests: () => void;
+  /** Absent outside a Perforce workspace. */
+  onAddPerforce?: (() => void) | undefined;
   onAddDevice: () => void;
   /** Absent where subagents are not offered (e.g. non-thread pages). */
   onAddSubagents?: (() => void) | undefined;
@@ -367,6 +371,8 @@ function RightPanelEmptyState(props: {
   onAddFiles: () => void;
   onAddPullRequest: () => void;
   onAddPullRequests: () => void;
+  /** Absent outside a Perforce workspace. */
+  onAddPerforce?: (() => void) | undefined;
   onAddDevice: () => void;
   /** Absent where subagents are not offered. */
   onAddSubagents?: (() => void) | undefined;
@@ -439,6 +445,19 @@ function RightPanelEmptyState(props: {
       onPreload: preloadThreadPullRequestsPanel,
       onClick: props.onAddPullRequests,
     },
+    ...(props.onAddPerforce
+      ? [
+          {
+            label: msg("Perforce"),
+            icon: ListChecksIcon,
+            shortcut: "C",
+            available: true,
+            disabledReason: "",
+            onPreload: preloadPerforcePanel,
+            onClick: props.onAddPerforce,
+          },
+        ]
+      : []),
     {
       label: msg("Device"),
       description: msg("Watch an iOS Simulator or Android Emulator."),
@@ -682,6 +701,8 @@ function surfaceTitle(
       return `#${surface.number}`;
     case "pull-requests":
       return resolve(msg("Linked items"));
+    case "perforce":
+      return resolve(msg("Perforce"));
     case "subagents":
       return resolve(msg("Subagents"));
     case "issue":
@@ -786,6 +807,8 @@ function SurfaceIcon({
       );
     case "pull-requests":
       return <PullRequestGlyph.link className="size-3 shrink-0" />;
+    case "perforce":
+      return <ListChecksIcon className="size-3 shrink-0" />;
     case "subagents":
       return (
         <>
@@ -1432,6 +1455,19 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       onPreload: preloadThreadPullRequestsPanel,
       onClick: props.onAddPullRequests,
     },
+    ...(props.onAddPerforce
+      ? [
+          {
+            label: msg("Perforce"),
+            icon: ListChecksIcon,
+            shortcut: "C",
+            available: true,
+            disabledReason: "",
+            onPreload: preloadPerforcePanel,
+            onClick: props.onAddPerforce,
+          },
+        ]
+      : []),
     {
       label: msg("Device"),
       icon: Smartphone,
@@ -2018,6 +2054,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             onAddFiles={props.onAddFiles}
             onAddPullRequest={props.onAddPullRequest}
             onAddPullRequests={props.onAddPullRequests}
+            onAddPerforce={props.onAddPerforce}
             onAddDevice={props.onAddDevice}
             onAddSubagents={props.onAddSubagents}
             onAddSideChat={props.onAddSideChat}

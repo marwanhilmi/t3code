@@ -48,7 +48,7 @@
   "5409427d66947407": "Edytuj opis",
   "5c9d185d1bf7a872": "Edytuj komentarz",
   "3bb1fedda0fd40c2": "Etykiety",
-  "6f697fefbc14c702": "Zażądaj przeglądu",
+  "6f697fefbc14c702": "Poproś o przegląd",
   "e656320ba55dca04": "Terminal",
   "b180d33317e4f189": "Wyjście terminala",
   "d406c2f949c04a70": "Przegląd",
@@ -6669,7 +6669,7 @@
   "e6b6d7c2d3ae4edf": ["Kontrole, ", ["summary"]],
   "c61f219027f06384": "Napraw nieprzechodzące kontrole",
   "935cb589bd5676b6": "Zatwierdzone przed ostatnim commitem",
-  "8b02c56cb2c0466e": "Zatwierdzone",
+  "8b02c56cb2c0466e": "Zatwierdzono",
   "5a1271fb492ed596": "Skomentowano",
   "6646c4deecd326f1": [["login"], ", zażądano przeglądu"],
   "406bfbc6b51dda02": "Brak zgłoszonych kontroli.",
@@ -9151,5 +9151,22 @@
   "9ccddfede1724878": "białe znaki",
   "e3b04ad131fd5924": "zwijaj pliki",
   "427c3fd406560dff": "daltonizm",
-  "3e97b85dbe7cd3ff": "przegląd"
+  "3e97b85dbe7cd3ff": "przegląd",
+  "d6f79f38195c3115": "Wymaga przeglądu",
+  "62d19472046956bd": "Wymaga poprawek",
+  "c7566fdcd0e8cc39": [["count", "plural", { "one": ["Sprawdzono changelisty Perforce ", ["count"], " raz"], "few": ["Sprawdzono changelisty Perforce ", ["count"], " razy"], "many": ["Sprawdzono changelisty Perforce ", ["count"], " razy"], "other": ["Sprawdzono changelisty Perforce ", ["count"], " razy"] }]],
+  "ed608992f14942e3": [
+    [
+      "count",
+      "plural",
+      { "one": ["Próbowano sprawdzić changelisty Perforce ", ["count"], " raz"], "few": ["Próbowano sprawdzić changelisty Perforce ", ["count"], " razy"], "many": ["Próbowano sprawdzić changelisty Perforce ", ["count"], " razy"], "other": ["Próbowano sprawdzić changelisty Perforce ", ["count"], " razy"] }
+    ]
+  ],
+  "57a021bc5c00d461": [["count", "plural", { "one": ["Zmieniono changelisty Perforce ", ["count"], " raz"], "few": ["Zmieniono changelisty Perforce ", ["count"], " razy"], "many": ["Zmieniono changelisty Perforce ", ["count"], " razy"], "other": ["Zmieniono changelisty Perforce ", ["count"], " razy"] }]],
+  "a068dc5e5c86c82a": [
+    ["count", "plural", { "one": ["Próbowano zmienić changelisty Perforce ", ["count"], " raz"], "few": ["Próbowano zmienić changelisty Perforce ", ["count"], " razy"], "many": ["Próbowano zmienić changelisty Perforce ", ["count"], " razy"], "other": ["Próbowano zmienić changelisty Perforce ", ["count"], " razy"] }]
+  ],
+  "2658694e4e3791d5": "Odrzucono",
+  "512c0fd8ae5f4b68": "Zarchiwizowano",
+  "8912a4a019a8d47f": "Przesłane"
 }

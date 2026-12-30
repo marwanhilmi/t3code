@@ -6285,7 +6285,7 @@
     { "t": "Text", "i": 1, "c": { "i": 2, "v": "v" } },
     { "t": "Text", "i": 3, "c": " a lancé une discussion" }
   ],
-  "29f0824614831f53": "Vue d’ensemble",
+  "29f0824614831f53": "Aperçu",
   "62c3b9089374dccf": "D’autres activités sont disponibles chez le fournisseur.",
   "627487be0e11d5fd": "Environnement",
   "a33449919483e344": "Chargement d’autres pull requests",
@@ -8529,5 +8529,14 @@
   "9ccddfede1724878": "espaces",
   "e3b04ad131fd5924": "réduire les fichiers",
   "427c3fd406560dff": "daltonisme",
-  "3e97b85dbe7cd3ff": "revue"
+  "3e97b85dbe7cd3ff": "revue",
+  "d6f79f38195c3115": "À relire",
+  "62d19472046956bd": "Révision demandée",
+  "c7566fdcd0e8cc39": [["count", "plural", { "one": ["Changelists Perforce consultées ", ["count"], " fois"], "other": ["Changelists Perforce consultées ", ["count"], " fois"] }]],
+  "ed608992f14942e3": [["count", "plural", { "one": ["Tentative de consultation des changelists Perforce ", ["count"], " fois"], "other": ["Tentative de consultation des changelists Perforce ", ["count"], " fois"] }]],
+  "57a021bc5c00d461": [["count", "plural", { "one": ["Changelists Perforce modifiées ", ["count"], " fois"], "other": ["Changelists Perforce modifiées ", ["count"], " fois"] }]],
+  "a068dc5e5c86c82a": [["count", "plural", { "one": ["Tentative de modification des changelists Perforce ", ["count"], " fois"], "other": ["Tentative de modification des changelists Perforce ", ["count"], " fois"] }]],
+  "2658694e4e3791d5": "Rejetée",
+  "512c0fd8ae5f4b68": "Archivée",
+  "8912a4a019a8d47f": "Soumise"
 }

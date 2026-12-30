@@ -8017,5 +8017,14 @@
   "9ccddfede1724878": "whitespace",
   "e3b04ad131fd5924": "collapse files",
   "427c3fd406560dff": "colorblind",
-  "3e97b85dbe7cd3ff": "review"
+  "3e97b85dbe7cd3ff": "review",
+  "d6f79f38195c3115": "Needs review",
+  "62d19472046956bd": "Needs revision",
+  "c7566fdcd0e8cc39": [["count", "plural", { "one": ["Checked Perforce changelists ", ["count"], " time"], "other": ["Checked Perforce changelists ", ["count"], " times"] }]],
+  "ed608992f14942e3": [["count", "plural", { "one": ["Tried to check Perforce changelists ", ["count"], " time"], "other": ["Tried to check Perforce changelists ", ["count"], " times"] }]],
+  "57a021bc5c00d461": [["count", "plural", { "one": ["Changed Perforce changelists ", ["count"], " time"], "other": ["Changed Perforce changelists ", ["count"], " times"] }]],
+  "a068dc5e5c86c82a": [["count", "plural", { "one": ["Tried to change Perforce changelists ", ["count"], " time"], "other": ["Tried to change Perforce changelists ", ["count"], " times"] }]],
+  "2658694e4e3791d5": "Rejected",
+  "512c0fd8ae5f4b68": "Archived",
+  "8912a4a019a8d47f": "Submitted"
 }

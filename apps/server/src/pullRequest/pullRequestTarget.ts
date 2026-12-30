@@ -3,6 +3,7 @@ import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestratio
 import type { PullRequestRef, PullRequestSummary } from "@t3tools/contracts/pullRequest";
 import type { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { canonicalizeGitCafePullRequestUrl } from "@t3tools/source-control-definitions/registry";
+import { parseUrl } from "@t3tools/shared/url";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -108,6 +109,35 @@ function hasKnownForge(host: string, project: OrchestrationProjectShell | undefi
   return projectHost.kind !== "unknown" && projectHost.host?.toLowerCase() === host;
 }
 
+/** A change request below the project's own web address, on a server whose name says nothing. */
+function ownChangeRequest(
+  input: string,
+  project: OrchestrationProjectShell | undefined,
+): ResolvedTarget | null {
+  const identity = project?.repositoryIdentity;
+  const { host, kind } = projectHostAndProvider(project);
+  if (!identity?.webUrl || host === null || kind === null) return null;
+  const parsedInput = parseUrl(input);
+  const parsedBase = parseUrl(identity.webUrl);
+  if (parsedInput === null || parsedBase === null || parsedInput.origin !== parsedBase.origin) {
+    return null;
+  }
+  const basePath = parsedBase.pathname.replace(/\/+$/u, "");
+  const prefix = `${basePath}/`;
+  if (!parsedInput.pathname.startsWith(prefix)) return null;
+  const number = Number(/^(\d+)(?:\/|$)/u.exec(parsedInput.pathname.slice(prefix.length))?.[1]);
+  const repository = sourceControlDefinitions.repositorySelector(identity);
+  if (!Number.isSafeInteger(number) || number < 1 || repository === null) return null;
+  const normalizedWebUrl = `${parsedBase.origin}${basePath}`;
+  const url = sourceControlDefinitions
+    .get(kind)
+    .changeRequestUrl({ host, repository, number, webUrl: normalizedWebUrl });
+  // Other hosts put a word before the number, so theirs never match.
+  return url === `${normalizedWebUrl}/${number}`
+    ? { ...normalizeThreadPullRequestKey({ host, repository, number }), url }
+    : null;
+}
+
 export const resolveTarget = Effect.fn("PullRequestsToolkit.resolveTarget")(function* (
   input: PullRequestTarget,
   project: OrchestrationProjectShell | undefined,
@@ -115,6 +145,8 @@ export const resolveTarget = Effect.fn("PullRequestsToolkit.resolveTarget")(func
   if (input.url !== undefined) {
     const parsed = sourceControlDefinitions.parseChangeRequestUrl(input.url)?.link;
     if (parsed === undefined) {
+      const own = ownChangeRequest(input.url, project);
+      if (own !== null) return own;
       const url = URL.parse(input.url);
       if (
         url === null ||

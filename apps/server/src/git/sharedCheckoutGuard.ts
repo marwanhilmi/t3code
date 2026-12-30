@@ -1,4 +1,4 @@
-import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { GitCommandError } from "@t3tools/contracts/git";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { isNetworkPath, workspaceRelativeFilePath } from "@t3tools/shared/path";
@@ -56,6 +56,10 @@ const PROJECT_PROBE_CONCURRENCY = 4;
 export const assertCheckoutIdle = Effect.fn("sharedCheckoutGuard.assertCheckoutIdle")(function* (
   operation: string,
   cwd: string,
+  /** The root of a workspace that is not Git's: everything around and below it shares its files. */
+  workspaceRoot?: string,
+  /** Exclude the calling thread itself when checking whether *other* agents share the workspace. */
+  excludeThreadId?: ThreadId,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
@@ -67,7 +71,9 @@ export const assertCheckoutIdle = Effect.fn("sharedCheckoutGuard.assertCheckoutI
     .getShellSnapshot({ activityCandidatesOnly: true })
     .pipe(Effect.orElseSucceed(() => ({ threads: [], archivedThreads: [] })));
   const activeThreads = [...activeSnapshot.threads, ...activeSnapshot.archivedThreads].filter(
-    (thread) => (thread.activityRunStatus ?? null) !== null,
+    (thread) =>
+      (thread.activityRunStatus ?? null) !== null &&
+      (excludeThreadId === undefined || thread.id !== excludeThreadId),
   );
   if (activeThreads.length === 0) return;
   // Touching a network path from Windows signs in to its host, so those stay as written.
@@ -80,7 +86,9 @@ export const assertCheckoutIdle = Effect.fn("sharedCheckoutGuard.assertCheckoutI
   const realPaths = (targets: ReadonlyArray<string>) =>
     Effect.forEach(targets, realPath, { concurrency: PROJECT_PROBE_CONCURRENCY });
   // `git checkout` from a subdirectory moves the whole checkout; records may hold either spelling.
-  const root = yield* gitWorkflow.repositoryRoot(cwd).pipe(Effect.orElseSucceed(() => null));
+  const root =
+    workspaceRoot ??
+    (yield* gitWorkflow.repositoryRoot(cwd).pipe(Effect.orElseSucceed(() => null)));
   const rootPaths = root === null ? [] : [...new Set([root, yield* realPath(root)])];
   const checkoutPaths = [...new Set([cwd, yield* realPath(cwd), ...rootPaths])];
   // A thread in a task folder records its project folder, which sits beside or above each checkout.
@@ -110,6 +118,12 @@ export const assertCheckoutIdle = Effect.fn("sharedCheckoutGuard.assertCheckoutI
   const isInsideRoot = (folderPath: string) =>
     rootPaths.some((rootPath) => isStrictlyInside(folderPath, rootPath));
   const isInsideSameRepository = Effect.fnUntraced(function* (folderPath: string) {
+    if (workspaceRoot !== undefined) {
+      return (
+        isInsideRoot(folderPath) ||
+        rootPaths.some((rootPath) => isStrictlyInside(rootPath, folderPath))
+      );
+    }
     if (root === null || !isInsideRoot(folderPath)) return false;
     const folderRoot = yield* gitWorkflow
       .repositoryRoot(folderPath)

@@ -548,7 +548,7 @@ export const layer: Layer.Layer<
 
     // A failed probe is an operational error, not proof that the workspace has no repository.
     const probeRepository = (scope: OrchestrationV2CheckpointScope) =>
-      checkpointStore.isGitRepository(scope.cwd).pipe(
+      checkpointStore.supportsCheckpoints(scope.cwd).pipe(
         Effect.map((isRepository) =>
           isRepository ? ("repository" as const) : ("missing" as const),
         ),
@@ -630,7 +630,7 @@ export const layer: Layer.Layer<
       withWorkspaceLock(
         input.scope.cwd,
         Effect.gen(function* () {
-          if (!(yield* checkpointStore.isGitRepository(input.scope.cwd))) {
+          if (!(yield* checkpointStore.supportsCheckpoints(input.scope.cwd))) {
             return;
           }
 
@@ -1182,6 +1182,10 @@ export const layer: Layer.Layer<
                   ) {
                     yield* FiberMap.remove(preparations, cwd);
                   }
+                }
+                // Refused before the snapshot below, which nothing would remove again.
+                if (!(yield* checkpointStore.isGitRepository(target.scope.cwd))) {
+                  return yield* Effect.fail("Only files in a Git repository can be restored.");
                 }
                 const excludePaths = nested.get(target.scope.id);
                 const folder = {
